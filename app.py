@@ -1,328 +1,609 @@
-import streamlit as st
-from datetime import date
-from io import BytesIO
-from reportlab.lib.pagesizes import letter
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from datetime import datetime
+import io
+import os
+import pandas as pd
 from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+import streamlit as st
 from PIL import Image as PILImage
-import requests
 
-# Configuración de la página
-st.set_page_config(
-    page_title="Nueva Cotización",
-    page_icon="📄",
-    layout="wide"
+# --- PALETA "CHOCOLATE CON MENTA" ---
+COLOR_PRINCIPAL = colors.HexColor("#3B3432")     # Chocolate oscuro
+COLOR_SECUNDARIO = colors.HexColor("#C8FAEC")    # Menta suave
+COLOR_OSCURO_TEXTO = colors.HexColor("#2B2523")  # Marrón profundo para texto sobre menta
+COLOR_FONDO_SUAVE = colors.HexColor("#F5FAF8")   # Fondo claro con toque menta
+HEX_PRINCIPAL = "#3B3432"
+HEX_SECUNDARIO = "#C8FAEC"
+HEX_TEXTO_OSCURO = "#2B2523"
+
+st.set_page_config(page_title="Cotizaciones - Bruselas", layout="wide")
+
+# --- CSS COMPACTO PC + CELULAR ---
+st.markdown(
+    f"""
+    <style>
+        .block-container {{
+            padding-top: 1.1rem;
+            padding-bottom: 2.2rem;
+            max-width: 1180px;
+        }}
+        h1 {{ font-size: 1.45rem !important; margin-bottom: 0.25rem !important; }}
+        h3, .stSubheader {{ font-size: 1.08rem !important; margin-top: 0.6rem !important; margin-bottom: 0.35rem !important; }}
+        hr {{ margin: 0.55rem 0 !important; }}
+
+        div[data-testid="stTextInput"] input,
+        div[data-testid="stNumberInput"] input,
+        div[data-testid="stDateInput"] input {{
+            min-height: 2.1rem !important;
+            height: 2.1rem !important;
+            padding-top: 0.2rem !important;
+            padding-bottom: 0.2rem !important;
+            font-size: 0.86rem !important;
+            border-radius: 6px !important;
+        }}
+        div[data-testid="stTextArea"] textarea {{
+            min-height: 64px !important;
+            padding: 0.35rem 0.55rem !important;
+            font-size: 0.86rem !important;
+            border-radius: 6px !important;
+        }}
+        label[data-testid="stWidgetLabel"] p {{
+            font-size: 0.78rem !important;
+            margin-bottom: 0.15rem !important;
+            font-weight: 600 !important;
+        }}
+        div[data-testid="stVerticalBlock"] > div {{
+            gap: 0.35rem;
+        }}
+        .stButton > button,
+        .stDownloadButton > button {{
+            min-height: 2.2rem !important;
+            height: 2.2rem !important;
+            padding: 0.25rem 0.75rem !important;
+            font-size: 0.84rem !important;
+            border-radius: 6px !important;
+            width: 100%;
+        }}
+        .stDownloadButton > button[kind="primary"] {{
+            background-color: {HEX_PRINCIPAL} !important;
+            border-color: {HEX_PRINCIPAL} !important;
+            color: #FFFFFF !important;
+        }}
+        .stDownloadButton > button[kind="primary"]:hover {{
+            background-color: #262120 !important;
+            border-color: #262120 !important;
+        }}
+        .sunat-bar {{
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.6rem;
+            background: {HEX_SECUNDARIO};
+            color: {HEX_TEXTO_OSCURO};
+            border: 1px solid #8FE5CE;
+            border-radius: 8px;
+            padding: 0.45rem 0.75rem;
+            margin-bottom: 0.5rem;
+            font-size: 0.82rem;
+        }}
+        .sunat-btn {{
+            background-color: {HEX_PRINCIPAL};
+            color: #FFFFFF !important;
+            padding: 0.32rem 0.75rem;
+            border-radius: 6px;
+            text-decoration: none;
+            font-weight: 700;
+            white-space: nowrap;
+        }}
+        .item-card {{
+            background: #FAFDFC;
+            border: 1px solid #D9ECE6;
+            border-left: 3px solid {HEX_PRINCIPAL};
+            border-radius: 7px;
+            padding: 0.55rem 0.7rem;
+            margin-bottom: 0.45rem;
+        }}
+        .resumen-pill {{
+            background: {HEX_SECUNDARIO};
+            color: {HEX_TEXTO_OSCURO};
+            border: 1px solid #8FE5CE;
+            border-radius: 7px;
+            padding: 0.45rem 0.75rem;
+            font-size: 0.86rem;
+        }}
+        @media (max-width: 640px) {{
+            .block-container {{ padding-left: 0.7rem; padding-right: 0.7rem; }}
+            h1 {{ font-size: 1.2rem !important; }}
+        }}
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
-# Estilos CSS personalizados
-st.markdown("""
-    <style>
-    .main {
-        background-color: #f0ede6;
-    }
-    h1 {
-        color: #1a1a1a;
-        font-weight: 700;
-    }
-    </style>
-""", unsafe_allow_html=True)
+st.title("📄 Cotizaciones · BRUSELAS GROUP EIRL")
 
-# Inicializar el estado de la sesión para los elementos dinámicos
-if 'articulos' not in st.session_state:
-    st.session_state.articulos = [{'cant': 1, 'cod': '', 'desc': '', 'precio': 0.0, 'impuesto': 'IGV'}]
+# --- GESTIÓN DE CORRELATIVO PERSISTENTE ---
+ARCHIVO_CONTADOR = "contador.txt"
+CORRELATIVO_INICIAL = 650
 
-if 'descuentos' not in st.session_state:
-    st.session_state.descuentos = []
+def formatear_nro_cotizacion(nro: int) -> str:
+    return f"0001-{int(nro):05d}"
 
-if 'envios' not in st.session_state:
-    st.session_state.envios = []
-
-if 'ruc_input' not in st.session_state:
-    st.session_state.ruc_input = ""
-
-if 'empresa_nombre' not in st.session_state:
-    st.session_state.empresa_nombre = ""
-
-if 'empresa_dir' not in st.session_state:
-    st.session_state.empresa_dir = ""
-
-# Función para consultar datos básicos de RUC en Perú (API pública o simulación rápida)
-def consultar_ruc(ruc):
-    # Puedes conectar aquí tu API preferida de RUC o DNI (ej: ApisNet, Facturalo, etc.)
-    # Por ahora realizamos una validación estándar y enlace directo de apoyo
-    if len(ruc) == 11 and ruc.isdigit():
-        # Ejemplo de consulta pública estándar de SUNAT vía enlace web directo
-        return True
-    return False
-
-# Función para generar el PDF en memoria con soporte para logotipo
-def generar_pdf(logo_file, nombre_empresa, num_cot, fecha_cot, cond_pago, dias_pago, vendedor, dir_facturacion, dir_envio, articulos, descuentos, envios, subtotal):
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=letter, rightMargin=40, leftMargin=40, topMargin=40, bottomMargin=40)
-    story = []
-    
-    styles = getSampleStyleSheet()
-    title_style = ParagraphStyle(
-        'TitleStyle',
-        parent=styles['Heading1'],
-        fontSize=20,
-        textColor=colors.HexColor('#1a1a1a'),
-        spaceAfter=10
-    )
-    normal_style = styles['Normal']
-    
-    # Agregar logotipo al PDF si existe
-    if logo_file is not None:
+def obtener_correlativo_actual():
+    if os.path.exists(ARCHIVO_CONTADOR):
         try:
-            logo_img = PILImage.open(logo_file)
-            img_buffer = BytesIO()
-            logo_img.save(img_buffer, format="PNG")
-            img_buffer.seek(0)
-            story.append(RLImage(img_buffer, width=100, height=45))
-            story.append(Spacer(1, 10))
-        except Exception:
+            with open(ARCHIVO_CONTADOR, "r") as f:
+                val = int(f.read().strip())
+        except:
+            val = CORRELATIVO_INICIAL
+    else:
+        val = CORRELATIVO_INICIAL
+    return val
+
+def guardar_correlativo(nuevo: int):
+    try:
+        with open(ARCHIVO_CONTADOR, "w") as f:
+            f.write(str(int(nuevo)))
+    except:
+        pass
+
+def incrementar_y_guardar_correlativo():
+    actual = obtener_correlativo_actual()
+    nuevo = actual + 1
+    guardar_correlativo(nuevo)
+    return nuevo
+
+if 'nro_secuencial' not in st.session_state:
+    st.session_state.nro_secuencial = obtener_correlativo_actual()
+
+# Cliente precargado: SYNERXLINK E.I.R.L.
+if 'ruc_input' not in st.session_state:
+    st.session_state.ruc_input = "20614941813"
+if 'cliente_input' not in st.session_state:
+    st.session_state.cliente_input = "SYNERXLINK E.I.R.L."
+if 'direccion_input' not in st.session_state:
+    st.session_state.direccion_input = "PROV. CONST. DEL CALLAO / PROV. CONST. DEL CALLAO / V"
+
+# --- FUNCIÓN PARA CONVERTIR NÚMEROS A LETRAS ---
+def numero_a_letras(monto):
+    unidades = ("", "UN", "DOS", "TRES", "CUATRO", "CINCO", "SEIS", "SIETE", "OCHO", "NUEVE")
+    decenas = ("", "DIEZ", "VEINTE", "TREINTA", "CUARENTA", "CINCUENTA", "SESENTA", "SETENTA", "OCHENTA", "NOVENTA")
+    diez_a_veinte = ("DIEZ", "ONCE", "DOCE", "TRECE", "CATORCE", "QUINCE", "DIECISEIS", "DIECISIETE", "DIECIOCHO", "DIECINUEVE")
+    centenas = ("", "CIENTO", "DOSCIENTOS", "TRESCIENTOS", "CUATROCIENTOS", "QUINIENTOS", "SEISCIENTOS", "SETECIENTOS", "OCHOCIENTOS", "NOVECIENTOS")
+
+    try:
+        parte_enteras = int(monto)
+        parte_decimal = int(round((monto - parte_enteras) * 100))
+    except:
+        return "VALOR INVÁLIDO"
+
+    if parte_enteras == 0:
+        texto_enteras = "CERO"
+    elif parte_enteras == 1000:
+        texto_enteras = "UN MIL"
+    else:
+        miles = parte_enteras // 1000
+        cientos = parte_enteras % 1000
+        texto_miles = ""
+        if miles > 0:
+            if miles == 1:
+                texto_miles = "UN MIL"
+            else:
+                c, d, u = miles // 100, (miles % 100) // 10, miles % 10
+                t_m = ""
+                if c > 0: t_m += centenas[c] + " "
+                if d == 1: t_m += diez_a_veinte[u] + " "
+                elif d > 1:
+                    t_m += decenas[d]
+                    if u > 0: t_m += " Y " + unidades[u] + " "
+                elif u > 0: t_m += unidades[u] + " "
+                texto_miles = t_m.strip() + " MIL "
+        texto_cientos = ""
+        if cientos > 0:
+            if cientos == 100:
+                texto_cientos = "CIEN"
+            else:
+                c, d, u = cientos // 100, (cientos % 100) // 10, cientos % 10
+                if c > 0: texto_cientos += centenas[c] + " "
+                if d == 1: texto_cientos += diez_a_veinte[u] + " "
+                elif d > 1:
+                    texto_cientos += decenas[d]
+                    if u > 0: texto_cientos += " Y " + unidades[u] + " "
+                elif u > 0: texto_cientos += unidades[u] + " "
+        texto_enteras = (texto_miles + texto_cientos).strip()
+
+    return f"{texto_enteras} CON {parte_decimal:02d}/100 SOLES"
+
+# --- SECCIÓN 1: CLIENTE Y CORRELATIVO ---
+st.subheader("1. Cliente y Cotización")
+
+st.markdown(
+    """
+    <div class="sunat-bar">
+        <a class="sunat-btn" href="https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/jcrS00Alias" target="_blank">🌐 SUNAT RUC</a>
+        <span>Cliente cargado: <b>SYNERXLINK E.I.R.L.</b> · Tel. 998604883 · ventasnova7@gmail.com</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+nro_cotizacion_actual = formatear_nro_cotizacion(st.session_state.nro_secuencial)
+
+c1, c2, c3, c4 = st.columns([1.2, 1.1, 0.7, 1.0])
+with c1:
+    st.text_input("N° Cotización", value=nro_cotizacion_actual, disabled=True)
+with c2:
+    nuevo_nro_manual = st.number_input(
+        "Correlativo",
+        min_value=1,
+        max_value=99999,
+        step=1,
+        value=int(st.session_state.nro_secuencial),
+        key="correlativo_manual_input",
+    )
+with c3:
+    st.markdown("<div style='height: 1.35rem;'></div>", unsafe_allow_html=True)
+    if st.button("Aplicar"):
+        st.session_state.nro_secuencial = int(nuevo_nro_manual)
+        guardar_correlativo(int(nuevo_nro_manual))
+        st.rerun()
+with c4:
+    fecha = st.date_input("Fecha", datetime.today())
+
+d1, d2, d3, d4 = st.columns([1.0, 1.6, 1.6, 1.0])
+with d1:
+    ruc = st.text_input("RUC", key="ruc_input", placeholder="20XXXXXXXXX")
+with d2:
+    cliente = st.text_input("Razón Social", key="cliente_input", placeholder="Nombre del cliente")
+with d3:
+    direccion = st.text_input("Dirección Fiscal", key="direccion_input", placeholder="Dirección SUNAT")
+with d4:
+    codigo_ref = st.text_input("Ref. Interna", "002022-0007-0045")
+
+# --- SECCIÓN 2: PRODUCTOS ---
+st.subheader("2. Productos")
+
+if 'productos_lista' not in st.session_state:
+    st.session_state.productos_lista = [
+        {
+            "Cantidad": None,
+            "Código": "BRUC002",
+            "Descripción": "",
+            "Marca": "",
+            "Plazo Entrega": "10",
+            "P.U. (Inc. IGV)": None,
+        }
+    ]
+
+nuevos_productos = []
+for idx, prod in enumerate(st.session_state.productos_lista):
+    st.markdown(f"<div class='item-card'><b>Ítem {idx + 1}</b></div>", unsafe_allow_html=True)
+    p1, p2, p3, p4, p5 = st.columns([0.8, 1.1, 1.1, 0.8, 1.1])
+    with p1:
+        canti = st.number_input("Cant.", min_value=0, step=1, value=prod["Cantidad"], placeholder="0", key=f"cant_{idx}")
+    with p2:
+        codi = st.text_input("Código", value=str(prod["Código"]), key=f"cod_{idx}")
+    with p3:
+        marca_v = st.text_input("Marca", value=str(prod["Marca"]), placeholder="Marca", key=f"mar_{idx}")
+    with p4:
+        plazo_v = st.text_input("Plazo", value=str(prod["Plazo Entrega"]), key=f"pla_{idx}")
+    with p5:
+        pu_v = st.number_input("P.U. c/IGV", min_value=0.0, format="%.2f", value=prod["P.U. (Inc. IGV)"], placeholder="0.00", key=f"pu_{idx}")
+
+    desc_v = st.text_area("Descripción", value=str(prod["Descripción"]), placeholder="Detalle del producto", key=f"desc_{idx}")
+
+    nuevos_productos.append({
+        "Cantidad": canti,
+        "Código": codi,
+        "Descripción": desc_v,
+        "Marca": marca_v,
+        "Plazo Entrega": plazo_v,
+        "P.U. (Inc. IGV)": pu_v,
+    })
+
+st.session_state.productos_lista = nuevos_productos
+df_limpio = pd.DataFrame(st.session_state.productos_lista)
+
+b_add, b_rem, b_clr = st.columns([1, 1, 1])
+with b_add:
+    if st.button("➕ Ítem"):
+        st.session_state.productos_lista.append({
+            "Cantidad": None, "Código": "BRUC002", "Descripción": "",
+            "Marca": "", "Plazo Entrega": "10", "P.U. (Inc. IGV)": None,
+        })
+        st.rerun()
+with b_rem:
+    if len(st.session_state.productos_lista) > 1 and st.button("🗑️ Quitar"):
+        st.session_state.productos_lista.pop()
+        st.rerun()
+with b_clr:
+    if st.button("🧹 Limpiar cliente"):
+        st.session_state.ruc_input = ""
+        st.session_state.cliente_input = ""
+        st.session_state.direccion_input = ""
+        st.rerun()
+
+cant_num = df_limpio['Cantidad'].fillna(0).astype(int)
+pu_num = df_limpio['P.U. (Inc. IGV)'].fillna(0.0).astype(float)
+df_limpio['Importe Total'] = cant_num * pu_num
+importe_total_general = float(df_limpio['Importe Total'].sum())
+monto_en_letras = numero_a_letras(importe_total_general)
+
+df_resumen = df_limpio[['Cantidad', 'Código', 'Descripción', 'Marca', 'Plazo Entrega', 'P.U. (Inc. IGV)', 'Importe Total']].copy()
+df_resumen['Cantidad'] = df_resumen['Cantidad'].fillna(0).astype(int)
+df_resumen['P.U. (Inc. IGV)'] = df_resumen['P.U. (Inc. IGV)'].fillna(0.0).apply(lambda x: f"S/ {x:,.2f}")
+df_resumen['Importe Total'] = df_resumen['Importe Total'].apply(lambda x: f"S/ {x:,.2f}")
+st.dataframe(df_resumen, use_container_width=True, hide_index=True, height=135)
+
+st.markdown(
+    f"<div class='resumen-pill'><b>Total:</b> S/ {importe_total_general:,.2f} &nbsp;|&nbsp; <b>SON:</b> {monto_en_letras}</div>",
+    unsafe_allow_html=True,
+)
+
+# --- SECCIÓN 3: CONDICIONES ---
+with st.expander("3. Condiciones comerciales", expanded=False):
+    cc1, cc2, cc3 = st.columns(3)
+    with cc1:
+        tiempo_entrega = st.text_input("Entrega", "En días calendarios")
+        garantia = st.text_input("Garantía", "01 año")
+    with cc2:
+        forma_pago = st.text_input("Pago", "Crédito comercial")
+        ejecutivo = st.text_input("Ejecutivo", "Melissa Quispe")
+    with cc3:
+        validez = st.text_input("Validez", "5 días")
+        moneda = st.text_input("Moneda", "S/. Soles")
+
+# --- FUNCIÓN PARA GENERAR EL PDF ---
+def generar_pdf(nro_cotiz_str):
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=letter, rightMargin=30, leftMargin=30, topMargin=85, bottomMargin=40)
+    elements = []
+
+    styles = getSampleStyleSheet()
+    estilo_normal = ParagraphStyle('NormalCustom', parent=styles['Normal'], fontSize=9, leading=11)
+    estilo_blanco_centrado = ParagraphStyle(
+        'BlancoCentrado', parent=styles['Normal'], fontSize=9, leading=14,
+        fontName="Helvetica-Bold", textColor=colors.white, alignment=1,
+    )
+    estilo_menta_centrado = ParagraphStyle(
+        'MentaCentrado', parent=styles['Normal'], fontSize=9, leading=14,
+        fontName="Helvetica-Bold", textColor=COLOR_OSCURO_TEXTO, alignment=1,
+    )
+    estilo_th = ParagraphStyle('TH', parent=styles['Normal'], fontSize=8, leading=10, fontName="Helvetica-Bold", textColor=colors.white, alignment=1)
+    estilo_td_left = ParagraphStyle('TDL', parent=styles['Normal'], fontSize=8, leading=10, alignment=0)
+    estilo_td_center = ParagraphStyle('TDC', parent=styles['Normal'], fontSize=8, leading=10, alignment=1)
+    estilo_td_right = ParagraphStyle('TDR', parent=styles['Normal'], fontSize=8, leading=10, alignment=2)
+
+    elements.append(Paragraph("<b>BRUSELAS GROUP EIRL</b>", ParagraphStyle('EmpresaGigante', fontSize=32, leading=36, textColor=COLOR_PRINCIPAL, fontName="Helvetica-Bold")))
+    elements.append(Spacer(1, 4))
+    elements.append(Paragraph("CAL. FRANCISCO VIDAL DE LAOS NRO. 686 URB. LA VIÑA LIMA - LIMA - SAN LUIS", estilo_normal))
+    elements.append(Paragraph("RUC: 20611576456 | ventasschag@gmail.com | (051) 6514075 / +51 917 386 419", estilo_normal))
+    elements.append(Spacer(1, 10))
+
+    info_data = [
+        [Paragraph(f"<b>CODIGO:</b> {codigo_ref}", estilo_normal), Paragraph(f"<b>FECHA:</b> {fecha.strftime('%d/%m/%Y')}", estilo_menta_centrado)],
+        [Paragraph(f"<b>CLIENTE:</b> {cliente}", estilo_normal), Paragraph(f"<b>PROF. N°:</b> {nro_cotiz_str}", estilo_blanco_centrado)],
+        [Paragraph(f"<b>DIRECCION:</b> {direccion}", estilo_normal), ""],
+        [Paragraph(f"<b>RUC:</b> {ruc}", estilo_normal), ""],
+    ]
+    t_info = Table(info_data, colWidths=[382, 170])
+    t_info.setStyle(TableStyle([
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('BACKGROUND', (1, 0), (1, 0), COLOR_SECUNDARIO),
+        ('BACKGROUND', (1, 1), (1, 1), COLOR_PRINCIPAL),
+        ('TOPPADDING', (1, 0), (1, 1), 5),
+        ('BOTTOMPADDING', (1, 0), (1, 1), 5),
+        ('LEFTPADDING', (1, 0), (1, 1), 8),
+        ('LEFTPADDING', (0, 0), (-1, -1), 0),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+        ('ROUNDEDCORNERS', [8, 8, 8, 8]),
+    ]))
+    elements.append(t_info)
+    elements.append(Spacer(1, 15))
+
+    prod_data = [[
+        Paragraph("CANT.", estilo_th), Paragraph("CODIGO", estilo_th), Paragraph("DESCRIPCION", estilo_th),
+        Paragraph("MARCA", estilo_th), Paragraph("PLAZO", estilo_th), Paragraph("P.U.", estilo_th), Paragraph("IMPORTE", estilo_th),
+    ]]
+    col_widths = [40, 60, 192, 55, 55, 65, 85]
+
+    for _, row in df_limpio.iterrows():
+        cant_val = int(row['Cantidad']) if pd.notna(row['Cantidad']) else 0
+        pu_val = float(row['P.U. (Inc. IGV)']) if pd.notna(row['P.U. (Inc. IGV)']) else 0.0
+        imp_val = float(row['Importe Total']) if pd.notna(row['Importe Total']) else 0.0
+        prod_data.append([
+            Paragraph(str(cant_val), estilo_td_center),
+            Paragraph(str(row['Código']) if pd.notna(row['Código']) else "", estilo_td_center),
+            Paragraph(str(row['Descripción']) if pd.notna(row['Descripción']) else "", estilo_td_left),
+            Paragraph(str(row['Marca']) if pd.notna(row['Marca']) else "", estilo_td_center),
+            Paragraph(str(row['Plazo Entrega']) if pd.notna(row['Plazo Entrega']) else "", estilo_td_center),
+            Paragraph(f"S/ {pu_val:,.2f}", estilo_td_right),
+            Paragraph(f"S/ {imp_val:,.2f}", estilo_td_right),
+        ])
+
+    t_prod = Table(prod_data, colWidths=col_widths)
+    t_prod.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), COLOR_PRINCIPAL),
+        ('GRID', (0, 0), (-1, -1), 0.5, COLOR_PRINCIPAL),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('TOPPADDING', (0, 0), (-1, -1), 4),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ('ROUNDEDCORNERS', [6, 6, 6, 6]),
+    ]))
+    elements.append(t_prod)
+
+    watermark_path = None
+    if os.path.exists("logo.png"):
+        try:
+            img_pil = PILImage.open("logo.png").convert("RGBA")
+            alpha = img_pil.split()[3]
+            alpha = PILImage.eval(alpha, lambda a: int(a * 0.15))
+            img_pil.putalpha(alpha)
+            watermark_path = "temp_watermark.png"
+            img_pil.save(watermark_path)
+        except:
             pass
 
-    # Cabecera
-    story.append(Paragraph("<b>COTIZACIÓN</b>", title_style))
-    story.append(Paragraph(f"<b>Empresa:</b> {nombre_empresa or 'N/A'}", normal_style))
-    story.append(Paragraph(f"<b>Nº de Cotización:</b> {num_cot}", normal_style))
-    story.append(Paragraph(f"<b>Fecha:</b> {fecha_cot.strftime('%d/%m/%Y')}", normal_style))
-    story.append(Paragraph(f"<b>Condiciones de pago:</b> {cond_pago} ({dias_pago} días)", normal_style))
-    story.append(Paragraph(f"<b>Vendedor:</b> {vendedor}", normal_style))
-    story.append(Spacer(1, 15))
-    
-    # Direcciones
-    story.append(Paragraph(f"<b>Dirección de facturación:</b> {dir_facturacion or 'N/A'}", normal_style))
-    story.append(Paragraph(f"<b>Dirección de envío:</b> {dir_envio or 'Igual a la de facturación'}", normal_style))
-    story.append(Spacer(1, 15))
-    
-    # Tabla de Artículos
-    data = [["Cant.", "Cód.", "Descripción", "Precio Unit.", "Impuesto", "Total"]]
-    for art in articulos:
-        tot_fila = art['cant'] * art['precio']
-        data.append([
-            str(art['cant']),
-            art['cod'] or '-',
-            art['desc'] or '-',
-            f"PEN {art['precio']:.2f}",
-            art['impuesto'],
-            f"PEN {tot_fila:.2f}"
-        ])
-        
-    for desc in descuentos:
-        data.append(["-", "Descuento", desc['desc'], f"-PEN {desc['monto']:.2f}", "-", f"-PEN {desc['monto']:.2f}"])
-        
-    for env in envios:
-        data.append(["-", "Envío", env['desc'], f"PEN {env['monto']:.2f}", "-", f"PEN {env['monto']:.2f}"])
-        
-    t = Table(data, colWidths=[40, 60, 200, 80, 60, 80])
-    t.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#736b63')),
-        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
-        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-        ('BOTTOMPADDING', (0, 0), (-1, 0), 6),
-        ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#f7f5f0')),
-        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#d3d3d3')),
-    ]))
-    story.append(t)
-    story.append(Spacer(1, 15))
-    
-    story.append(Paragraph(f"<b>Total a pagar: PEN {subtotal:.2f}</b>", ParagraphStyle('TotalStyle', parent=normal_style, fontSize=14, alignment=2)))
-    
-    doc.build(story)
+    sello_path_proc = None
+    if os.path.exists("sello.png"):
+        try:
+            sello_pil = PILImage.open("sello.png").convert("RGBA")
+            new_data = [
+                (255, 255, 255, 0) if (item[0] > 220 and item[1] > 220 and item[2] > 220) else item
+                for item in sello_pil.getdata()
+            ]
+            sello_pil.putdata(new_data)
+            sello_path_proc = "temp_sello_transparente.png"
+            sello_pil.save(sello_path_proc)
+        except:
+            pass
+
+    def dibujar_fondo_y_decoraciones(canvas, doc):
+        canvas.saveState()
+        canvas.setFillColor(COLOR_FONDO_SUAVE)
+        canvas.rect(0, 0, 612, 792, fill=1, stroke=0)
+        canvas.setFillColor(COLOR_PRINCIPAL)
+        canvas.rect(0, 721, 612, 71, fill=1, stroke=0)
+        canvas.setFillColor(COLOR_SECUNDARIO)
+        canvas.rect(0, 717, 612, 4, fill=1, stroke=0)
+        canvas.setFillColor(colors.white)
+        canvas.setFont("Helvetica-Bold", 10)
+        canvas.drawString(30, 765, "BRUSELAS GROUP EIRL")
+        canvas.setFont("Helvetica", 8)
+        canvas.drawString(30, 745, "PROPUESTA ECONÓMICA Y COMERCIAL")
+        canvas.drawRightString(582, 755, "■ f: /BruselasGroup   |   ■ WA: +51 917 386 419   |   ■ IG: @BruselasGroup   |   ■ TK: @BruselasEIRL")
+        canvas.setFillColor(COLOR_SECUNDARIO)
+        canvas.rect(0, 35, 612, 3, fill=1, stroke=0)
+        canvas.setFillColor(COLOR_PRINCIPAL)
+        canvas.rect(0, 0, 612, 35, fill=1, stroke=0)
+        canvas.setFillColor(colors.white)
+        canvas.setFont("Helvetica-Bold", 8)
+        canvas.drawCentredString(306, 13, "CAL. FRANCISCO VIDAL DE LAOS NRO. 686 URB. LA VIÑA LIMA - LIMA - SAN LUIS - 917386419 - www.ventasschag.com")
+        if watermark_path and os.path.exists(watermark_path):
+            try:
+                canvas.drawImage(watermark_path, 106, 230, width=400, height=400, mask='auto', preserveAspectRatio=True)
+            except:
+                pass
+        canvas.restoreState()
+
+    subtotal = importe_total_general / 1.18
+    igv = importe_total_general - subtotal
+
+    def dibujar_elementos_fijos(canvas, doc):
+        canvas.saveState()
+        estilo_c_label = ParagraphStyle('CL', fontName='Helvetica-BoldOblique', fontSize=6, leading=9, textColor=COLOR_OSCURO_TEXTO)
+        estilo_c_val = ParagraphStyle('CV', fontName='Helvetica-Oblique', fontSize=6, leading=9, textColor=COLOR_OSCURO_TEXTO)
+        estilo_letras = ParagraphStyle('LC', fontName='Helvetica-Oblique', fontSize=9, leading=12, textColor=COLOR_OSCURO_TEXTO)
+        estilo_tot_lbl_b = ParagraphStyle('TLB', fontName='Helvetica-Bold', fontSize=9, leading=12, textColor=colors.white, alignment=0)
+        estilo_tot_lbl_m = ParagraphStyle('TLM', fontName='Helvetica-Bold', fontSize=9, leading=12, textColor=COLOR_OSCURO_TEXTO, alignment=0)
+        estilo_tot_val = ParagraphStyle('TV', fontName='Helvetica-Bold', fontSize=9, leading=12, textColor=COLOR_OSCURO_TEXTO, alignment=2)
+
+        cond_rows = [
+            [Paragraph("TIEMPO ENTREGA", estilo_c_label), Paragraph(f": {tiempo_entrega}", estilo_c_val)],
+            [Paragraph("RAZÓN SOCIAL", estilo_c_label), Paragraph(": Bruselas Group EIRL", estilo_c_val)],
+            [Paragraph("FORMA DE PAGO", estilo_c_label), Paragraph(f": {forma_pago}", estilo_c_val)],
+            [Paragraph("MONEDA", estilo_c_label), Paragraph(f": {moneda}", estilo_c_val)],
+            [Paragraph("VALIDEZ DE OFERTA", estilo_c_label), Paragraph(f": {validez}", estilo_c_val)],
+            [Paragraph("GARANTÍA", estilo_c_label), Paragraph(f": {garantia}", estilo_c_val)],
+            [Paragraph("EJECUTIVO DE VENTAS", estilo_c_label), Paragraph(f": {ejecutivo}", estilo_c_val)],
+        ]
+        t_cond_pdf = Table(cond_rows, colWidths=[120, 210])
+        t_cond_pdf.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('TOPPADDING', (0, 0), (-1, -1), 1),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+        ]))
+
+        tot_rows = [
+            [Paragraph("IMPORTE", estilo_tot_lbl_b), Paragraph(f"S/ {subtotal:,.2f}", estilo_tot_val)],
+            [Paragraph("IGV", estilo_tot_lbl_b), Paragraph(f"S/ {igv:,.2f}", estilo_tot_val)],
+            [Paragraph("TOTAL", estilo_tot_lbl_m), Paragraph(f"S/ {importe_total_general:,.2f}", estilo_tot_val)],
+        ]
+        t_tot_pdf = Table(tot_rows, colWidths=[90, 132])
+        t_tot_pdf.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (0, 1), COLOR_PRINCIPAL),
+            ('BACKGROUND', (0, 2), (0, 2), COLOR_SECUNDARIO),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('TOPPADDING', (0, 0), (-1, -1), 3),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+            ('GRID', (0, 0), (-1, -1), 0.5, COLOR_PRINCIPAL),
+            ('ROUNDEDCORNERS', [8, 8, 8, 8]),
+        ]))
+
+        master_top_row = Table([[t_cond_pdf, t_tot_pdf]], colWidths=[330, 222])
+        master_top_row.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+        ]))
+        master_top_row.wrapOn(canvas, 552, 100)
+        master_top_row.drawOn(canvas, 30, 160)
+
+        t_let_pdf = Table([[Paragraph(f"<b>SON:</b> &nbsp; {monto_en_letras}", estilo_letras)]], colWidths=[552])
+        t_let_pdf.setStyle(TableStyle([
+            ('BOX', (0, 0), (-1, -1), 0.5, COLOR_PRINCIPAL),
+            ('BACKGROUND', (0, 0), (-1, -1), COLOR_FONDO_SUAVE),
+            ('TOPPADDING', (0, 0), (-1, -1), 5),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+            ('LEFTPADDING', (0, 0), (-1, -1), 6),
+            ('ROUNDEDCORNERS', [8, 8, 8, 8]),
+        ]))
+        t_let_pdf.wrapOn(canvas, 552, 40)
+        t_let_pdf.drawOn(canvas, 30, 48)
+
+        if sello_path_proc and os.path.exists(sello_path_proc):
+            try:
+                canvas.drawImage(sello_path_proc, 365, 120, width=165, height=75, mask='auto', preserveAspectRatio=True)
+            except:
+                pass
+        canvas.setStrokeColor(COLOR_PRINCIPAL)
+        canvas.setLineWidth(0.7)
+        canvas.line(360, 117, 552, 117)
+        canvas.setFillColor(COLOR_OSCURO_TEXTO)
+        canvas.setFont("Helvetica-Bold", 8)
+        canvas.drawCentredString(456, 106, "BRUSELAS GROUP EIRL")
+        canvas.setFont("Helvetica", 7)
+        canvas.drawCentredString(456, 96, "RUC: 20611576456")
+        canvas.drawCentredString(456, 86, "SAN LUIS - LIMA - LIMA")
+        canvas.restoreState()
+
+    def on_page(canvas, doc):
+        dibujar_fondo_y_decoraciones(canvas, doc)
+        dibujar_elementos_fijos(canvas, doc)
+
+    doc.build(elements, onFirstPage=on_page, onLaterPages=on_page)
+
+    for p in (watermark_path, sello_path_proc):
+        if p and os.path.exists(p):
+            try:
+                os.remove(p)
+            except:
+                pass
+
     buffer.seek(0)
     return buffer
 
-# Título principal y enlace de ayuda superior derecha
-col_title, col_help = st.columns([6, 1])
-with col_title:
-    st.markdown("<h1>Nueva Cotización</h1>", unsafe_allow_html=True)
-with col_help:
-    st.markdown("<div style='text-align: right; padding-top: 15px;'><a href='#' target='_self'>Ayuda</a></div>", unsafe_allow_html=True)
+st.markdown("---")
 
-# Sección superior: Datos de empresa / logotipo y fechas
-col_logo, col_empresa, col_vacio, col_datos_izq = st.columns([1.2, 2.2, 0.3, 2.8])
+pdf_file = generar_pdf(nro_cotizacion_actual)
+nombre_archivo_pdf = f"Cotizacion_{nro_cotizacion_actual}.pdf"
 
-with col_logo:
-    uploaded_logo = st.file_uploader("+ Añadir un logotipo", type=["png", "jpg", "jpeg"], label_visibility="collapsed")
-    if uploaded_logo is not None:
-        st.image(uploaded_logo, width=120, caption="Logotipo cargado")
-    
-    st.write("")
-    cliente = st.selectbox("Cliente:", ["Seleccione cliente...", "Cliente 1", "Cliente 2"], label_visibility="collapsed")
-    st.markdown("<p style='margin-top: -30px; font-size: 14px; color: #333;'>Cliente:</p>", unsafe_allow_html=True)
-
-with col_empresa:
-    # ── NUEVA SECCIÓN DE BÚSQUEDA RUC Y ENLACE DIRECTO SUNAT ──
-    st.markdown("<p style='font-size: 13px; font-weight: bold; margin-bottom: 2px;'>Búsqueda RUC / SUNAT:</p>", unsafe_allow_html=True)
-    
-    col_r1, col_r2 = st.columns([2, 1])
-    with col_r1:
-        st.session_state.ruc_input = st.text_input("RUC", value=st.session_state.ruc_input, placeholder="Nº de RUC (11 dígitos)", label_visibility="collapsed")
-    with col_r2:
-        # Enlace directo a la consulta oficial de SUNAT
-        sunat_url = f"https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/jcrS00Alias?accion=consPorRuc&nrbRuc={st.session_state.ruc_input}" if len(st.session_state.ruc_input) == 11 else "https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/jcrS00Alias"
-        st.markdown(f"<a href='{sunat_url}' target='_blank' style='display:inline-block; background-color:#0066cc; color:white; padding:6px 10px; border-radius:4px; text-decoration:none; font-size:12px; text-align:center; width:100%;'>🔍 Ver en SUNAT</a>", unsafe_allow_html=True)
-
-    nombre_empresa = st.text_input("Nombre de la empresa", value=st.session_state.empresa_nombre, placeholder="Nombre de la empresa o Razón Social", label_visibility="collapsed")
-    direccion_comercial = st.text_area("Dirección comercial", value=st.session_state.empresa_dir, placeholder="Dirección comercial", height=70, label_visibility="collapsed")
-
-with col_datos_izq:
-    col_d1, col_d2 = st.columns([1, 1.3])
-    with col_d1:
-        st.markdown("<p style='margin-top: 8px;'>Fecha:</p>", unsafe_allow_html=True)
-        st.markdown("<p style='margin-top: 16px;'>Nº de Cotización:</p>", unsafe_allow_html=True)
-        st.markdown("<p style='margin-top: 16px;'>Condiciones de pago:</p>", unsafe_allow_html=True)
-        st.markdown("<p style='margin-top: 16px;'>Vendedor:</p>", unsafe_allow_html=True)
-    with col_d2:
-        fecha_cot = st.date_input("Fecha", value=date(2026, 10, 30), label_visibility="collapsed")
-        num_cot = st.text_input("Nº de Cotización", value="10001", label_visibility="collapsed")
-        
-        col_cp1, col_cp2 = st.columns([1.3, 1])
-        with col_cp1:
-            cond_pago = st.selectbox("Condiciones de pago", ["Pago en días", "Contado", "Crédito"], label_visibility="collapsed")
-        with col_cp2:
-            dias_pago = st.number_input("Días", value=30, label_visibility="collapsed")
-            
-        vendedor = st.selectbox("Vendedor", ["Opcional", "Vendedor 1", "Vendedor 2"], label_visibility="collapsed")
-
-# Sección de direcciones de facturación y envío
-col_fact, col_env = st.columns(2)
-with col_fact:
-    st.text("Dirección de facturación:")
-    dir_facturacion = st.text_area("Dirección de facturación", placeholder="", height=70, label_visibility="collapsed")
-
-with col_env:
-    st.text("Dirección de envío:")
-    dir_envio = st.text_area("Dirección de envío", placeholder="Déjelo en blanco si es igual que la dirección de facturación.", height=70, label_visibility="collapsed")
-
-st.write("---")
-
-# Cabecera de la tabla de artículos
-st.markdown("""
-    <div style="background-color: #736b63; padding: 10px; color: white; font-weight: bold; display: flex; justify-content: space-between; border-radius: 4px 4px 0 0; font-size: 14px;">
-        <span style="flex: 0.8;">Cant. ▾</span>
-        <span style="flex: 1.5;">Cód. artículo ▾</span>
-        <span style="flex: 3.5;">Descripción ▾</span>
-        <span style="flex: 1.5;">Precio unit... ▾</span>
-        <span style="flex: 1.5;">Impuesto ▾</span>
-        <span style="flex: 1.5;">Total ▾</span>
-    </div>
-""", unsafe_allow_html=True)
-
-# Renderizar filas de artículos dinámicamente
-subtotal_general = 0.0
-
-for i, art in enumerate(st.session_state.articulos):
-    col_t1, col_t2, col_t3, col_t4, col_t5, col_t6, col_t7 = st.columns([0.8, 1.5, 3.5, 1.5, 1.5, 1.5, 0.4])
-    
-    with col_t1:
-        st.session_state.articulos[i]['cant'] = st.number_input(f"Cant_{i}", value=art['cant'], min_value=1, label_visibility="collapsed")
-    with col_t2:
-        st.session_state.articulos[i]['cod'] = st.text_input(f"Cod_{i}", value=art['cod'], placeholder="Opcional", label_visibility="collapsed")
-    with col_t3:
-        st.session_state.articulos[i]['desc'] = st.text_input(f"Desc_{i}", value=art['desc'], placeholder="Descripción", label_visibility="collapsed")
-    with col_t4:
-        st.session_state.articulos[i]['precio'] = st.number_input(f"Precio_{i}", value=art['precio'], min_value=0.0, format="%.2f", label_visibility="collapsed")
-    with col_t5:
-        st.session_state.articulos[i]['impuesto'] = st.selectbox(f"Imp_{i}", ["IGV", "Exonerado", "INA"], index=["IGV", "Exonerado", "INA"].index(art['impuesto']), label_visibility="collapsed")
-    
-    total_fila = st.session_state.articulos[i]['cant'] * st.session_state.articulos[i]['precio']
-    subtotal_general += total_fila
-    
-    with col_t6:
-        st.markdown(f"<div style='padding-top: 8px; font-weight: 500;'>PEN {total_fila:.2f}</div>", unsafe_allow_html=True)
-    with col_t7:
-        if len(st.session_state.articulos) > 1:
-            if st.button("❌", key=f"del_art_{i}"):
-                st.session_state.articulos.pop(i)
-                st.rerun()
-
-for desc in st.session_state.descuentos:
-    subtotal_general -= desc['monto']
-
-for env in st.session_state.envios:
-    subtotal_general += env['monto']
-
-st.write("")
-
-# Botones inferiores de acción para artículos / descuentos / envíos
-col_btn1, col_btn2, col_btn3, col_vacio2 = st.columns([1.5, 1.6, 1.5, 4.4])
-with col_btn1:
-    if st.button("+ Agregar artículo"):
-        st.session_state.articulos.append({'cant': 1, 'cod': '', 'desc': '', 'precio': 0.0, 'impuesto': 'IGV'})
-        st.rerun()
-with col_btn2:
-    if st.button("+ Añadir descuento"):
-        st.session_state.descuentos.append({'desc': 'Descuento', 'monto': 0.0})
-        st.rerun()
-with col_btn3:
-    if st.button("+ Añadir envío"):
-        st.session_state.envios.append({'desc': 'Envío', 'monto': 0.0})
-        st.rerun()
-
-st.write("")
-
-# Pestañas de notas y sección de totales a la derecha
-col_notas, col_totales = st.columns([1.2, 1])
-
-with col_notas:
-    tab_pub, tab_priv, tab_pie = st.tabs(["Nota pública", "Nota privada", "Nota al pie"])
-    with tab_pub:
-        nota_pub = st.text_area("Nota pública", placeholder="", height=90, label_visibility="collapsed")
-    with tab_priv:
-        nota_priv = st.text_area("Nota privada", placeholder="", height=90, label_visibility="collapsed")
-    with tab_pie:
-        nota_pie = st.text_area("Nota al pie", placeholder="", height=90, label_visibility="collapsed")
-
-with col_totales:
-    st.markdown(f"""
-        <div style="background-color: #f7f5f0; padding: 15px; border-radius: 5px;">
-            <div style="display: flex; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid #ddd;">
-                <span style="font-weight: 500; color: #333;">Subtotal:</span>
-                <span style="font-weight: 500; color: #333;">PEN {subtotal_general:.2f}</span>
-            </div>
-            <div style="display: flex; justify-content: space-between; padding-top: 10px;">
-                <span style="font-weight: bold; color: #111; font-size: 16px;">Total:</span>
-                <span style="font-weight: bold; color: #111; font-size: 16px;">PEN {subtotal_general:.2f}</span>
-            </div>
-        </div>
-    """, unsafe_allow_html=True)
-
-st.write("")
-
-# Botones finales de comentarios, borrado y descarga en PDF
-col_com, col_space, col_borrar, col_crear = st.columns([1.5, 2.5, 1.2, 1.5])
-
-with col_com:
-    if st.button("💬 Enviar comentarios"):
-        st.info("Formulario de comentarios abierto.")
-
-with col_borrar:
-    if st.button("Borrar cotización"):
-        st.session_state.articulos = [{'cant': 1, 'cod': '', 'desc': '', 'precio': 0.0, 'impuesto': 'IGV'}]
-        st.session_state.descuentos = []
-        st.session_state.envios = []
-        st.session_state.ruc_input = ""
-        st.session_state.empresa_nombre = ""
-        st.session_state.empresa_dir = ""
-        st.rerun()
-
-with col_crear:
-    pdf_buffer = generar_pdf(
-        uploaded_logo, nombre_empresa, num_cot, fecha_cot, cond_pago, dias_pago, 
-        vendedor, dir_facturacion, dir_envio, 
-        st.session_state.articulos, st.session_state.descuentos, st.session_state.envios, 
-        subtotal_general
-    )
-    
-    st.download_button(
+col_b1, col_b2 = st.columns([2, 1])
+with col_b1:
+    clicked = st.download_button(
         label="📥 Descargar PDF",
-        data=pdf_button if 'pdf_button' in locals() else pdf_buffer,
-        file_name=f"Cotizacion_{num_cot}.pdf",
+        data=pdf_file,
+        file_name=nombre_archivo_pdf,
         mime="application/pdf",
-        type="primary"
+        type="primary",
     )
+    if clicked:
+        st.session_state.nro_secuencial = incrementar_y_guardar_correlativo()
+        st.rerun()
+with col_b2:
+    if st.button("🔄 Siguiente N°"):
+        st.session_state.nro_secuencial = incrementar_y_guardar_correlativo()
+        st.rerun()
