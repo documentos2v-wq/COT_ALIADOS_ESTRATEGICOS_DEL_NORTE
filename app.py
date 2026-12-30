@@ -10,14 +10,15 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 import streamlit as st
 
-# --- PALETA "CHOCOLATE CON MENTA" ---
-COLOR_PRINCIPAL = colors.HexColor("#3B3432")     # Chocolate oscuro
-COLOR_SECUNDARIO = colors.HexColor("#C8FAEC")    # Menta suave
-COLOR_OSCURO_TEXTO = colors.HexColor("#2B2523")  # Marrón profundo para texto sobre menta
-COLOR_FONDO_SUAVE = colors.HexColor("#F5FAF8")   # Fondo claro con toque menta
-HEX_PRINCIPAL = "#3B3432"
-HEX_SECUNDARIO = "#C8FAEC"
-HEX_TEXTO_OSCURO = "#2B2523"
+# --- PALETA "MENTA CON CHOCOLATE" (INVERTIDA + MÁS FUERZA) ---
+COLOR_PRINCIPAL = colors.HexColor("#9BF2DC")     # Menta intenso dominante
+COLOR_SECUNDARIO = colors.HexColor("#241F1E")    # Chocolate profundo de alto contraste
+COLOR_OSCURO_TEXTO = colors.HexColor("#1C1716")  # Texto chocolate oscuro
+COLOR_FONDO_SUAVE = colors.HexColor("#EFFCF8")   # Fondo claro con toque menta
+HEX_PRINCIPAL = "#9BF2DC"
+HEX_SECUNDARIO = "#241F1E"
+HEX_ACENTO_MENTA = "#4FD1B5"
+HEX_TEXTO_OSCURO = "#1C1716"
 
 st.set_page_config(page_title="Cotizaciones - SYNERXLINK E.I.R.L.", layout="wide")
 
@@ -32,7 +33,7 @@ st.markdown(
         }}
         h1 {{ font-size: 1.45rem !important; margin-bottom: 0.25rem !important; }}
         h3, .stSubheader {{ font-size: 1.08rem !important; margin-top: 0.6rem !important; margin-bottom: 0.35rem !important; }}
-        hr {{ margin: 0.55rem 0 !important; }}
+        hr {{ margin: 0.55rem 0 !important; border-color: {HEX_ACENTO_MENTA} !important; }}
 
         div[data-testid="stTextInput"] input,
         div[data-testid="stNumberInput"] input,
@@ -43,38 +44,43 @@ st.markdown(
             padding-bottom: 0.2rem !important;
             font-size: 0.86rem !important;
             border-radius: 6px !important;
+            border-color: #9ED8C9 !important;
         }}
         div[data-testid="stTextArea"] textarea {{
             min-height: 64px !important;
             padding: 0.35rem 0.55rem !important;
             font-size: 0.86rem !important;
             border-radius: 6px !important;
+            border-color: #9ED8C9 !important;
         }}
         label[data-testid="stWidgetLabel"] p {{
             font-size: 0.78rem !important;
             margin-bottom: 0.15rem !important;
-            font-weight: 600 !important;
+            font-weight: 700 !important;
+            color: {HEX_SECUNDARIO} !important;
         }}
         div[data-testid="stVerticalBlock"] > div {{
             gap: 0.35rem;
         }}
         .stButton > button,
         .stDownloadButton > button {{
-            min-height: 2.2rem !important;
-            height: 2.2rem !important;
+            min-height: 2.25rem !important;
+            height: 2.25rem !important;
             padding: 0.25rem 0.75rem !important;
             font-size: 0.84rem !important;
             border-radius: 6px !important;
             width: 100%;
+            font-weight: 700 !important;
         }}
         .stDownloadButton > button[kind="primary"] {{
             background-color: {HEX_PRINCIPAL} !important;
-            border-color: {HEX_PRINCIPAL} !important;
-            color: #FFFFFF !important;
+            border: 2px solid {HEX_SECUNDARIO} !important;
+            color: {HEX_TEXTO_OSCURO} !important;
         }}
         .stDownloadButton > button[kind="primary"]:hover {{
-            background-color: #262120 !important;
-            border-color: #262120 !important;
+            background-color: {HEX_ACENTO_MENTA} !important;
+            border-color: {HEX_SECUNDARIO} !important;
+            color: {HEX_TEXTO_OSCURO} !important;
         }}
         .sunat-bar {{
             display: flex;
@@ -82,36 +88,37 @@ st.markdown(
             align-items: center;
             gap: 0.6rem;
             background: {HEX_SECUNDARIO};
-            color: {HEX_TEXTO_OSCURO};
-            border: 1px solid #8FE5CE;
+            color: #FFFFFF;
+            border: 2px solid {HEX_ACENTO_MENTA};
             border-radius: 8px;
-            padding: 0.45rem 0.75rem;
+            padding: 0.5rem 0.8rem;
             margin-bottom: 0.5rem;
             font-size: 0.82rem;
         }}
         .sunat-btn {{
             background-color: {HEX_PRINCIPAL};
-            color: #FFFFFF !important;
-            padding: 0.32rem 0.75rem;
+            color: {HEX_TEXTO_OSCURO} !important;
+            padding: 0.34rem 0.8rem;
             border-radius: 6px;
             text-decoration: none;
-            font-weight: 700;
+            font-weight: 800;
             white-space: nowrap;
         }}
         .item-card {{
-            background: #FAFDFC;
-            border: 1px solid #D9ECE6;
-            border-left: 3px solid {HEX_PRINCIPAL};
+            background: #F3FBF8;
+            border: 1px solid #9ED8C9;
+            border-left: 5px solid {HEX_SECUNDARIO};
             border-radius: 7px;
             padding: 0.55rem 0.7rem;
             margin-bottom: 0.45rem;
+            color: {HEX_TEXTO_OSCURO};
         }}
         .resumen-pill {{
             background: {HEX_SECUNDARIO};
-            color: {HEX_TEXTO_OSCURO};
-            border: 1px solid #8FE5CE;
+            color: #FFFFFF;
+            border: 2px solid {HEX_PRINCIPAL};
             border-radius: 7px;
-            padding: 0.45rem 0.75rem;
+            padding: 0.5rem 0.8rem;
             font-size: 0.86rem;
         }}
         @media (max-width: 640px) {{
@@ -224,14 +231,17 @@ def numero_a_letras(monto: float) -> str:
                 if c > 0:
                     texto_cientos += ("CIEN" if (c == 1 and d == 0 and u == 0) else centenas[c]) + " "
                 if d == 1:
-                    texto_cientos += diez_a_veinte[u] + " "
+                    t_d = diez_a_veinte[u]
                 elif d > 1:
                     t_d = decenas[d]
                     if u > 0:
                         t_d += " Y " + unidades[u]
-                    texto_cientos += t_d + " "
                 elif u > 0:
-                    texto_cientos += unidades[u] + " "
+                    t_d = unidades[u]
+                else:
+                    t_d = ""
+                if t_d:
+                    texto_cientos += t_d + " "
         texto_enteras = (texto_miles + texto_cientos).strip()
 
     return f"{texto_enteras} CON {parte_decimal:02d}/100 SOLES"
@@ -426,29 +436,29 @@ def generar_pdf(nro_cotiz_str: str) -> io.BytesIO:
     elements = []
 
     styles = getSampleStyleSheet()
-    estilo_normal = ParagraphStyle("NormalCustom", parent=styles["Normal"], fontSize=9, leading=11)
-    estilo_blanco_centrado = ParagraphStyle(
-        "BlancoCentrado", parent=styles["Normal"], fontSize=9, leading=14,
+    estilo_normal = ParagraphStyle("NormalCustom", parent=styles["Normal"], fontSize=9, leading=11, textColor=COLOR_OSCURO_TEXTO)
+    estilo_chocolate_centrado = ParagraphStyle(
+        "ChocolateCentrado", parent=styles["Normal"], fontSize=9, leading=14,
         fontName="Helvetica-Bold", textColor=colors.white, alignment=1,
     )
     estilo_menta_centrado = ParagraphStyle(
         "MentaCentrado", parent=styles["Normal"], fontSize=9, leading=14,
         fontName="Helvetica-Bold", textColor=COLOR_OSCURO_TEXTO, alignment=1,
     )
-    estilo_th = ParagraphStyle("TH", parent=styles["Normal"], fontSize=8, leading=10, fontName="Helvetica-Bold", textColor=colors.white, alignment=1)
-    estilo_td_left = ParagraphStyle("TDL", parent=styles["Normal"], fontSize=8, leading=10, alignment=0)
-    estilo_td_center = ParagraphStyle("TDC", parent=styles["Normal"], fontSize=8, leading=10, alignment=1)
-    estilo_td_right = ParagraphStyle("TDR", parent=styles["Normal"], fontSize=8, leading=10, alignment=2)
+    estilo_th = ParagraphStyle("TH", parent=styles["Normal"], fontSize=8, leading=10, fontName="Helvetica-Bold", textColor=COLOR_OSCURO_TEXTO, alignment=1)
+    estilo_td_left = ParagraphStyle("TDL", parent=styles["Normal"], fontSize=8, leading=10, alignment=0, textColor=COLOR_OSCURO_TEXTO)
+    estilo_td_center = ParagraphStyle("TDC", parent=styles["Normal"], fontSize=8, leading=10, alignment=1, textColor=COLOR_OSCURO_TEXTO)
+    estilo_td_right = ParagraphStyle("TDR", parent=styles["Normal"], fontSize=8, leading=10, alignment=2, textColor=COLOR_OSCURO_TEXTO)
 
-    elements.append(Paragraph("<b>SYNERXLINK E.I.R.L.</b>", ParagraphStyle("EmpresaGigante", fontSize=30, leading=34, textColor=COLOR_PRINCIPAL, fontName="Helvetica-Bold")))
+    elements.append(Paragraph("<b>SYNERXLINK E.I.R.L.</b>", ParagraphStyle("EmpresaGigante", fontSize=30, leading=34, textColor=COLOR_SECUNDARIO, fontName="Helvetica-Bold")))
     elements.append(Spacer(1, 4))
     elements.append(Paragraph("OTR.SECTOR G GR 1 PPNP MZA. O LOTE. 9 INT. 201 BAR. BARRIO XIV (LOCAL COMUNAL 6 DE DICIEMBRE) PROV. CONST. DEL CALLAO - PROV. CONST. DEL CALLAO - VENTANILLA", estilo_normal))
     elements.append(Paragraph("RUC: 20614941813 | GRUPOALIESNOR@GMAIL.COM | +51 998 604 882", estilo_normal))
     elements.append(Spacer(1, 10))
 
     info_data = [
-        [Paragraph(f"<b>CODIGO:</b> {codigo_ref}", estilo_normal), Paragraph(f"<b>FECHA:</b> {fecha.strftime('%d/%m/%Y')}", estilo_menta_centrado)],
-        [Paragraph(f"<b>CLIENTE:</b> {cliente}", estilo_normal), Paragraph(f"<b>PROF. N°:</b> {nro_cotiz_str}", estilo_blanco_centrado)],
+        [Paragraph(f"<b>CODIGO:</b> {codigo_ref}", estilo_normal), Paragraph(f"<b>FECHA:</b> {fecha.strftime('%d/%m/%Y')}", estilo_chocolate_centrado)],
+        [Paragraph(f"<b>CLIENTE:</b> {cliente}", estilo_normal), Paragraph(f"<b>PROF. N°:</b> {nro_cotiz_str}", estilo_menta_centrado)],
         [Paragraph(f"<b>DIRECCION:</b> {direccion}", estilo_normal), ""],
         [Paragraph(f"<b>RUC:</b> {ruc}", estilo_normal), ""],
     ]
@@ -457,6 +467,7 @@ def generar_pdf(nro_cotiz_str: str) -> io.BytesIO:
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("BACKGROUND", (1, 0), (1, 0), COLOR_SECUNDARIO),
         ("BACKGROUND", (1, 1), (1, 1), COLOR_PRINCIPAL),
+        ("BOX", (1, 1), (1, 1), 1.0, COLOR_SECUNDARIO),
         ("TOPPADDING", (1, 0), (1, 1), 5),
         ("BOTTOMPADDING", (1, 0), (1, 1), 5),
         ("LEFTPADDING", (1, 0), (1, 1), 8),
@@ -490,7 +501,8 @@ def generar_pdf(nro_cotiz_str: str) -> io.BytesIO:
     t_prod = Table(prod_data, colWidths=col_widths, repeatRows=1)
     t_prod.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), COLOR_PRINCIPAL),
-        ("GRID", (0, 0), (-1, -1), 0.5, COLOR_PRINCIPAL),
+        ("LINEBELOW", (0, 0), (-1, 0), 1.5, COLOR_SECUNDARIO),
+        ("GRID", (0, 0), (-1, -1), 0.7, COLOR_SECUNDARIO),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
@@ -511,18 +523,18 @@ def generar_pdf(nro_cotiz_str: str) -> io.BytesIO:
         canvas.setFillColor(COLOR_PRINCIPAL)
         canvas.rect(0, 721, 612, 71, fill=1, stroke=0)
         canvas.setFillColor(COLOR_SECUNDARIO)
-        canvas.rect(0, 717, 612, 4, fill=1, stroke=0)
-        canvas.setFillColor(colors.white)
+        canvas.rect(0, 715, 612, 6, fill=1, stroke=0)
+        canvas.setFillColor(COLOR_OSCURO_TEXTO)
         canvas.setFont("Helvetica-Bold", 10)
         canvas.drawString(30, 765, "SYNERXLINK E.I.R.L.")
-        canvas.setFont("Helvetica", 8)
+        canvas.setFont("Helvetica-Bold", 8)
         canvas.drawString(30, 745, "PROPUESTA ECONÓMICA Y COMERCIAL")
         canvas.drawRightString(582, 755, "WA: +51 998 604 882  |  GRUPOALIESNOR@GMAIL.COM  |  RUC: 20614941813")
         canvas.setFillColor(COLOR_SECUNDARIO)
-        canvas.rect(0, 35, 612, 3, fill=1, stroke=0)
+        canvas.rect(0, 35, 612, 4, fill=1, stroke=0)
         canvas.setFillColor(COLOR_PRINCIPAL)
         canvas.rect(0, 0, 612, 35, fill=1, stroke=0)
-        canvas.setFillColor(colors.white)
+        canvas.setFillColor(COLOR_OSCURO_TEXTO)
         canvas.setFont("Helvetica-Bold", 7.5)
         canvas.drawCentredString(
             306,
@@ -535,11 +547,11 @@ def generar_pdf(nro_cotiz_str: str) -> io.BytesIO:
 
     def dibujar_elementos_fijos(canvas, doc_obj):
         canvas.saveState()
-        estilo_c_label = ParagraphStyle("CL", fontName="Helvetica-BoldOblique", fontSize=7, leading=10, textColor=COLOR_OSCURO_TEXTO)
+        estilo_c_label = ParagraphStyle("CL", fontName="Helvetica-BoldOblique", fontSize=7, leading=10, textColor=COLOR_SECUNDARIO)
         estilo_c_val = ParagraphStyle("CV", fontName="Helvetica-Oblique", fontSize=7, leading=10, textColor=COLOR_OSCURO_TEXTO)
-        estilo_letras = ParagraphStyle("LC", fontName="Helvetica-Oblique", fontSize=9, leading=12, textColor=COLOR_OSCURO_TEXTO)
-        estilo_tot_lbl_b = ParagraphStyle("TLB", fontName="Helvetica-Bold", fontSize=9, leading=12, textColor=colors.white, alignment=0)
+        estilo_letras = ParagraphStyle("LC", fontName="Helvetica-BoldOblique", fontSize=9, leading=12, textColor=COLOR_OSCURO_TEXTO)
         estilo_tot_lbl_m = ParagraphStyle("TLM", fontName="Helvetica-Bold", fontSize=9, leading=12, textColor=COLOR_OSCURO_TEXTO, alignment=0)
+        estilo_tot_lbl_c = ParagraphStyle("TLC", fontName="Helvetica-Bold", fontSize=9, leading=12, textColor=colors.white, alignment=0)
         estilo_tot_val = ParagraphStyle("TV", fontName="Helvetica-Bold", fontSize=9, leading=12, textColor=COLOR_OSCURO_TEXTO, alignment=2)
 
         cond_rows = [
@@ -560,9 +572,9 @@ def generar_pdf(nro_cotiz_str: str) -> io.BytesIO:
         ]))
 
         tot_rows = [
-            [Paragraph("IMPORTE", estilo_tot_lbl_b), Paragraph(f"S/ {subtotal:,.2f}", estilo_tot_val)],
-            [Paragraph("IGV", estilo_tot_lbl_b), Paragraph(f"S/ {igv:,.2f}", estilo_tot_val)],
-            [Paragraph("TOTAL", estilo_tot_lbl_m), Paragraph(f"S/ {importe_total_general:,.2f}", estilo_tot_val)],
+            [Paragraph("IMPORTE", estilo_tot_lbl_m), Paragraph(f"S/ {subtotal:,.2f}", estilo_tot_val)],
+            [Paragraph("IGV", estilo_tot_lbl_m), Paragraph(f"S/ {igv:,.2f}", estilo_tot_val)],
+            [Paragraph("TOTAL", estilo_tot_lbl_c), Paragraph(f"S/ {importe_total_general:,.2f}", estilo_tot_val)],
         ]
         t_tot_pdf = Table(tot_rows, colWidths=[90, 132])
         t_tot_pdf.setStyle(TableStyle([
@@ -571,7 +583,7 @@ def generar_pdf(nro_cotiz_str: str) -> io.BytesIO:
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("TOPPADDING", (0, 0), (-1, -1), 3),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-            ("GRID", (0, 0), (-1, -1), 0.5, COLOR_PRINCIPAL),
+            ("GRID", (0, 0), (-1, -1), 0.8, COLOR_SECUNDARIO),
             ("ROUNDEDCORNERS", [8, 8, 8, 8]),
         ]))
 
@@ -594,8 +606,8 @@ def generar_pdf(nro_cotiz_str: str) -> io.BytesIO:
 
         if sello_reader is not None:
             canvas.drawImage(sello_reader, 385, 116, width=142, height=54, mask="auto", preserveAspectRatio=True)
-        canvas.setStrokeColor(COLOR_PRINCIPAL)
-        canvas.setLineWidth(0.7)
+        canvas.setStrokeColor(COLOR_SECUNDARIO)
+        canvas.setLineWidth(1.2)
         canvas.line(360, 112, 552, 112)
         canvas.setFillColor(COLOR_OSCURO_TEXTO)
         canvas.setFont("Helvetica-Bold", 8)
@@ -606,8 +618,8 @@ def generar_pdf(nro_cotiz_str: str) -> io.BytesIO:
 
         t_let_pdf = Table([[Paragraph(f"<b>SON:</b> &nbsp; {monto_en_letras}", estilo_letras)]], colWidths=[552])
         t_let_pdf.setStyle(TableStyle([
-            ("BOX", (0, 0), (-1, -1), 0.5, COLOR_PRINCIPAL),
-            ("BACKGROUND", (0, 0), (-1, -1), COLOR_FONDO_SUAVE),
+            ("BOX", (0, 0), (-1, -1), 1.0, COLOR_SECUNDARIO),
+            ("BACKGROUND", (0, 0), (-1, -1), COLOR_PRINCIPAL),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
             ("LEFTPADDING", (0, 0), (-1, -1), 6),
